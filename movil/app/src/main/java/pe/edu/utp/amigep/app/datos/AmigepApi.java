@@ -6,6 +6,7 @@ import java.util.Map;
 import pe.edu.utp.amigep.app.datos.Modelos.*;
 import retrofit2.Call;
 import retrofit2.http.Body;
+import retrofit2.http.DELETE;
 import retrofit2.http.GET;
 import retrofit2.http.PATCH;
 import retrofit2.http.POST;
@@ -52,6 +53,12 @@ public interface AmigepApi {
     @POST("api/cliente/rutinas/generar")
     Call<Rutina> generarRutina(@Body GenerarRutinaRequest req);
 
+    @PATCH("api/cliente/rutinas/{idRutina}/activar")
+    Call<Rutina> continuarRutina(@Path("idRutina") int idRutina);
+
+    @DELETE("api/cliente/rutinas/{idRutina}")
+    Call<Void> eliminarRutina(@Path("idRutina") int idRutina);
+
     @POST("api/cliente/rutinas/{idRutina}/sesiones")
     Call<Sesion> registrarSesion(@Path("idRutina") int idRutina, @Body RegistrarSesionRequest req);
 
@@ -88,6 +95,9 @@ public interface AmigepApi {
 
     @PUT("api/entrenador/clientes/{id}/rutinas/{idRutina}")
     Call<Rutina> actualizarRutina(@Path("id") int idCliente, @Path("idRutina") int idRutina, @Body GuardarRutinaRequest req);
+
+    @DELETE("api/entrenador/clientes/{id}/rutinas/{idRutina}")
+    Call<Void> eliminarRutinaCliente(@Path("id") int idCliente, @Path("idRutina") int idRutina);
 
     @GET("api/entrenador/clientes/{id}/alimentacion")
     Call<AlimentacionCliente> alimentacionCliente(@Path("id") int idCliente);

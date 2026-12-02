@@ -6,6 +6,7 @@ import org.springframework.transaction.annotation.Transactional;
 import pe.edu.utp.amigep.dto.ComunDtos.EstadisticasProgresoDto;
 import pe.edu.utp.amigep.excepcion.AccesoDenegadoException;
 import pe.edu.utp.amigep.excepcion.NoEncontradoException;
+import pe.edu.utp.amigep.excepcion.ReglaNegocioException;
 import pe.edu.utp.amigep.modelo.*;
 import pe.edu.utp.amigep.repositorio.*;
 import pe.edu.utp.amigep.servicio.ia.PerfilFisico;
@@ -59,6 +60,32 @@ public class ConsultaClienteServicio {
         return suscripcionRepo.deCliente(idCliente).stream()
                 .filter(s -> !s.getFechaInicio().isAfter(hoy))
                 .findFirst();
+    }
+
+    /**
+     * Regla de negocio: el módulo inteligente (rutinas y plan alimenticio) y la asignación de rutinas nuevas
+     * solo están disponibles para una cuenta habilitada con una membresía vigente, la misma condición que exige
+     * el control de acceso (RF-17). Una membresía suspendida, vencida o que aún no empieza no habilita estas funciones.
+     *
+     * @param accion lo que se intentó hacer, para el mensaje (p. ej. "generar la rutina con IA")
+     */
+    public void exigirMembresiaVigente(Cliente c, String accion) {
+        if (!c.isActivo()) {
+            throw new ReglaNegocioException("No se puede " + accion + ": la cuenta del cliente está desactivada.");
+        }
+        LocalDate hoy = hoy();
+        if (!suscripcionRepo.vigentesDeCliente(c.getIdCliente(), hoy).isEmpty()) return;
+        String motivo = membresiaActual(c.getIdCliente())
+                .map(s -> switch (Mapeador.estadoMembresia(s, hoy, 0)) {
+                    case "SUSPENDIDA" -> "la membresía " + s.getPlan().getNombre() + " está suspendida";
+                    case "VENCIDA" -> "la membresía " + s.getPlan().getNombre() + " venció el " + s.getFechaCaducidad().format(Textos.FECHA);
+                    default -> "no tiene una membresía vigente";
+                })
+                .or(() -> membresiaProgramada(c.getIdCliente())
+                        .map(s -> "la membresía " + s.getPlan().getNombre() + " empieza el " + s.getFechaInicio().format(Textos.FECHA)))
+                .orElse("no tiene una membresía registrada");
+        throw new ReglaNegocioException("No se puede " + accion + ": " + motivo
+                + ". Se requiere una membresía vigente; renuévela o reactívela en recepción.");
     }
 
     /** Renovación ya pagada que empieza en el futuro. */
