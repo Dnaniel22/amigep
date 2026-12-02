@@ -101,7 +101,7 @@ java pruebas/PruebasAmigep.java                          # http://localhost:8080
 java pruebas/PruebasAmigep.java http://IP:8080 --produccion   # además exige la configuración de producción
 ```
 
-Solo necesita el JDK 17 o superior. Ejecuta 52 pruebas funcionales (RF-01 a RF-20) y 28 de seguridad (OWASP Top 10),
+Solo necesita el JDK 17 o superior. Ejecuta 53 pruebas funcionales (RF-01 a RF-20) y 28 de seguridad (OWASP Top 10),
 mide el tiempo de cada solicitud (RNF-06) y genera `pruebas/reportes/reporte-pruebas-AAAAMMDD-HHMMSS.html`.
 Crea un cliente «Prueba QA» que queda desactivado al final. Estados: PASA, FALLA, ADVERTENCIA (riesgo conocido o
 configuración de desarrollo) y OMITIDA (falta un dato previo).

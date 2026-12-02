@@ -84,7 +84,8 @@ public class EditorRutinaActivity extends AppCompatActivity {
         findViewById(R.id.erAgregarDia).setOnClickListener(v -> agregarDia(null));
         findViewById(R.id.erGuardar).setOnClickListener(v -> guardar());
         View eliminar = findViewById(R.id.erEliminar);
-        eliminar.setVisibility(actual != null ? View.VISIBLE : View.GONE);
+        // Solo una rutina sin sesiones: con sesiones es historial y se actualiza o se reemplaza
+        eliminar.setVisibility(actual != null && actual.sesionesCompletadas == 0 ? View.VISIBLE : View.GONE);
         eliminar.setOnClickListener(v -> confirmarEliminar());
     }
 
@@ -95,8 +96,7 @@ public class EditorRutinaActivity extends AppCompatActivity {
         String nombreCliente = cliente.nombre.split(" ")[0];
         new AlertDialog.Builder(this)
                 .setTitle("¿Eliminar la rutina?")
-                .setMessage("Se eliminará " + actual.nombre + " de " + nombreCliente + " con sus sesiones registradas, "
-                        + "y se le notificará. No se puede deshacer.")
+                .setMessage("Se eliminará " + actual.nombre + " de " + nombreCliente + " y se le notificará. No se puede deshacer.")
                 .setPositiveButton("Eliminar", (d, w) -> Llamada.ejecutar(this,
                         ApiCliente.de(this).eliminarRutinaCliente(cliente.idCliente, actual.idRutina), x -> {
                             Toast.makeText(this, "Rutina eliminada. Se notificó a " + nombreCliente + ".", Toast.LENGTH_LONG).show();

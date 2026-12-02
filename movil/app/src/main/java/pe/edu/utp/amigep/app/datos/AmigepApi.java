@@ -53,7 +53,7 @@ public interface AmigepApi {
     @POST("api/cliente/rutinas/generar")
     Call<Rutina> generarRutina(@Body GenerarRutinaRequest req);
 
-    @POST("api/cliente/rutinas/{idRutina}/activar")
+    @PATCH("api/cliente/rutinas/{idRutina}/activar")
     Call<Rutina> continuarRutina(@Path("idRutina") int idRutina);
 
     @DELETE("api/cliente/rutinas/{idRutina}")

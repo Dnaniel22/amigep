@@ -97,8 +97,8 @@ public class RutinaActivity extends AppCompatActivity {
             for (String n : r.contenido.notas) notas.append("• ").append(n).append('\n');
             ((TextView) findViewById(R.id.rNotas)).setText(notas.toString().trim());
         }
-        // Las rutinas generadas por IA las elimina el cliente; las del entrenador, solo el entrenador.
-        findViewById(R.id.btnEliminarRutina).setVisibility("IA".equals(r.origen) ? View.VISIBLE : View.GONE);
+        // El cliente elimina solo las rutinas de IA que aún no usó; las del entrenador las cambia el entrenador.
+        findViewById(R.id.btnEliminarRutina).setVisibility("IA".equals(r.origen) && r.sesionesCompletadas == 0 ? View.VISIBLE : View.GONE);
         completar.setVisibility(View.VISIBLE);
         completar.setEnabled(!hoyCompletada);
         completar.setAlpha(hoyCompletada ? 0.5f : 1f);
@@ -109,8 +109,7 @@ public class RutinaActivity extends AppCompatActivity {
         if (rutina == null) return;
         new AlertDialog.Builder(this)
                 .setTitle("¿Eliminar la rutina?")
-                .setMessage("Se eliminará " + rutina.nombre + (rutina.sesionesCompletadas > 0
-                        ? " con sus " + rutina.sesionesCompletadas + " sesiones registradas" : "")
+                .setMessage("Se eliminará " + rutina.nombre
                         + ". Te quedarás sin rutina activa hasta que generes otra o continúes una anterior.")
                 .setPositiveButton("Eliminar", (d, w) -> Llamada.ejecutar(this, ApiCliente.de(this).eliminarRutina(rutina.idRutina), x -> {
                     Toast.makeText(this, "Rutina eliminada", Toast.LENGTH_SHORT).show();

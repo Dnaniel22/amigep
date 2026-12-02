@@ -202,14 +202,17 @@ public class RutinaServicio {
         return mapeador.rutina(rutinaRepo.save(r), consulta.sesionesCompletadas(r), hoy);
     }
 
-    /** El cliente elimina una rutina que generó con IA, con sus sesiones; las del entrenador solo las cambia él. */
+    /**
+     * El cliente elimina una rutina que generó con IA y que nunca usó. Las del entrenador solo las cambia él, y una
+     * rutina con sesiones registradas se conserva como historial (no hay eliminación física de datos con historia).
+     */
     @Transactional
     public void eliminarDeCliente(Integer idCliente, Integer idRutina) {
         Rutina r = rutinaDeCliente(idCliente, idRutina);
         if (r.getOrigen() != OrigenRutina.IA) {
             throw new ReglaNegocioException("Esta rutina la asignó tu entrenador; solo él puede cambiarla o eliminarla");
         }
-        eliminar(r);
+        eliminarSinUso(r, "puedes continuarla en lugar de eliminarla");
     }
 
     private Rutina rutinaDeCliente(Integer idCliente, Integer idRutina) {
@@ -218,22 +221,26 @@ public class RutinaServicio {
         return r;
     }
 
-    private void eliminar(Rutina r) {
-        sesionRepo.deleteAll(sesionRepo.findByRutinaIdRutinaOrderByFechaDescIdSesionDesc(r.getIdRutina()));
-        sesionRepo.flush();
+    /** Solo se elimina una rutina sin sesiones registradas: las demás son historial de cumplimiento (RF-09, RP-05). */
+    private void eliminarSinUso(Rutina r, String alternativa) {
+        int sesiones = sesionRepo.findByRutinaIdRutinaOrderByFechaDescIdSesionDesc(r.getIdRutina()).size();
+        if (sesiones > 0) {
+            throw new ReglaNegocioException("La rutina \"" + Mapeador.nombreRutina(r) + "\" tiene " + sesiones
+                    + (sesiones == 1 ? " sesión registrada" : " sesiones registradas") + " y se conserva como historial; " + alternativa + ".");
+        }
         rutinaRepo.delete(r);
     }
 
     // ------------------------------------------------------------------ Entrenador
 
-    /** RF-08: el entrenador elimina una rutina de un cliente asignado; si era la activa, se le notifica. */
+    /** RF-08: el entrenador elimina una rutina sin uso de un cliente asignado; si era la activa, se le notifica. */
     @Transactional
     public void eliminarDeEntrenador(Integer idEntrenador, Integer idCliente, Integer idRutina) {
         Cliente c = consulta.clienteDeEntrenador(idCliente, idEntrenador);
         Rutina r = rutinaDeCliente(idCliente, idRutina);
         String nombre = Mapeador.nombreRutina(r);
         boolean eraActiva = r.isActivo();
-        eliminar(r);
+        eliminarSinUso(r, "puede actualizarla o asignar una nueva");
         if (eraActiva) {
             notificaciones.enviar(c, TipoNotificacion.RUTINA, "Rutina eliminada", "Tu entrenador eliminó la rutina \""
                     + nombre + "\". Puedes generar una nueva con IA o esperar la que te asigne.", null);

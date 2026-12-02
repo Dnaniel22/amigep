@@ -163,7 +163,8 @@ public class EntrenoFragment extends BaseFragment {
                         + "Cumplimiento " + a.cumplimientoPct + "% · " + a.sesionesCompletadas + " sesiones completadas")
                 .setPositiveButton("Continuar esta rutina", (d, w) -> continuar(a))
                 .setNeutralButton("Cerrar", null);
-        if ("IA".equals(a.origen)) b.setNegativeButton("Eliminar", (d, w) -> confirmarEliminar(a));
+        // Solo las rutinas de IA sin sesiones: las demás se conservan como historial
+        if ("IA".equals(a.origen) && a.sesionesCompletadas == 0) b.setNegativeButton("Eliminar", (d, w) -> confirmarEliminar(a));
         b.show();
     }
 
@@ -178,8 +179,7 @@ public class EntrenoFragment extends BaseFragment {
     private void confirmarEliminar(Modelos.Rutina a) {
         new AlertDialog.Builder(requireContext())
                 .setTitle("¿Eliminar la rutina?")
-                .setMessage("Se eliminará " + a.nombre + (a.sesionesCompletadas > 0
-                        ? " con sus " + a.sesionesCompletadas + " sesiones registradas" : "") + ". No se puede deshacer.")
+                .setMessage("Se eliminará " + a.nombre + ". No se puede deshacer.")
                 .setPositiveButton("Eliminar", (d, w) -> llamar(api().eliminarRutina(a.idRutina), x -> {
                     aviso("Rutina eliminada");
                     recargar();

@@ -71,12 +71,12 @@ public class ClienteAppControlador {
     }
 
     /** C3 - "Continuar esta rutina": retoma una rutina anterior que quedó sin completar. */
-    @PostMapping("/rutinas/{idRutina}/activar")
+    @PatchMapping("/rutinas/{idRutina}/activar")
     public RutinaDto continuarRutina(@AuthenticationPrincipal UsuarioAutenticado u, @PathVariable Integer idRutina) {
         return rutinas.continuar(u.id(), idRutina);
     }
 
-    /** C3 - Eliminar una rutina generada con IA (con sus sesiones). */
+    /** C3 - Eliminar una rutina generada con IA que no tiene sesiones registradas. */
     @DeleteMapping("/rutinas/{idRutina}")
     public org.springframework.http.ResponseEntity<Void> eliminarRutina(@AuthenticationPrincipal UsuarioAutenticado u,
                                                                          @PathVariable Integer idRutina) {
