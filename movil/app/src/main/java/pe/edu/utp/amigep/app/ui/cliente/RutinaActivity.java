@@ -9,6 +9,7 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 
 import pe.edu.utp.amigep.app.R;
@@ -32,6 +33,7 @@ public class RutinaActivity extends AppCompatActivity {
         ((TextView) findViewById(R.id.tituloBarra)).setText("Mi rutina");
         findViewById(R.id.btnAtras).setOnClickListener(v -> finish());
         findViewById(R.id.btnCompletar).setOnClickListener(v -> completarSesion());
+        findViewById(R.id.btnEliminarRutina).setOnClickListener(v -> confirmarEliminar());
         cargar();
     }
 
@@ -53,6 +55,7 @@ public class RutinaActivity extends AppCompatActivity {
             ((TextView) findViewById(R.id.rDetalle)).setText("Genera una rutina con IA desde la pestaña Entreno.");
             findViewById(R.id.rBarra).setVisibility(View.GONE);
             completar.setVisibility(View.GONE);
+            findViewById(R.id.btnEliminarRutina).setVisibility(View.GONE);
             return;
         }
         ((TextView) findViewById(R.id.rNombre)).setText(r.nombre);
@@ -94,10 +97,27 @@ public class RutinaActivity extends AppCompatActivity {
             for (String n : r.contenido.notas) notas.append("• ").append(n).append('\n');
             ((TextView) findViewById(R.id.rNotas)).setText(notas.toString().trim());
         }
+        // Las rutinas generadas por IA las elimina el cliente; las del entrenador, solo el entrenador.
+        findViewById(R.id.btnEliminarRutina).setVisibility("IA".equals(r.origen) ? View.VISIBLE : View.GONE);
         completar.setVisibility(View.VISIBLE);
         completar.setEnabled(!hoyCompletada);
         completar.setAlpha(hoyCompletada ? 0.5f : 1f);
         completar.setText(hoyCompletada ? "Sesión de hoy completada" : "Marcar sesión de hoy como completada");
+    }
+
+    private void confirmarEliminar() {
+        if (rutina == null) return;
+        new AlertDialog.Builder(this)
+                .setTitle("¿Eliminar la rutina?")
+                .setMessage("Se eliminará " + rutina.nombre + (rutina.sesionesCompletadas > 0
+                        ? " con sus " + rutina.sesionesCompletadas + " sesiones registradas" : "")
+                        + ". Te quedarás sin rutina activa hasta que generes otra o continúes una anterior.")
+                .setPositiveButton("Eliminar", (d, w) -> Llamada.ejecutar(this, ApiCliente.de(this).eliminarRutina(rutina.idRutina), x -> {
+                    Toast.makeText(this, "Rutina eliminada", Toast.LENGTH_SHORT).show();
+                    finish();
+                }, null, Llamada.mientrasViva(this)))
+                .setNegativeButton("Cancelar", null)
+                .show();
     }
 
     private void completarSesion() {

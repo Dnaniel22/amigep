@@ -61,6 +61,14 @@ public class EntrenadorControlador {
         return rutinas.guardarDeEntrenador(u.id(), idCliente, idRutina, req);
     }
 
+    /** "Eliminar rutina" (E2): borra la rutina y sus sesiones; si era la activa, notifica al cliente. */
+    @DeleteMapping("/clientes/{idCliente}/rutinas/{idRutina}")
+    public org.springframework.http.ResponseEntity<Void> eliminarRutina(@AuthenticationPrincipal UsuarioAutenticado u,
+                                                                         @PathVariable Integer idCliente, @PathVariable Integer idRutina) {
+        rutinas.eliminarDeEntrenador(u.id(), idCliente, idRutina);
+        return org.springframework.http.ResponseEntity.noContent().build();
+    }
+
     /** "Ver alimentación" (consulta). */
     @GetMapping("/clientes/{idCliente}/alimentacion")
     public AlimentacionClienteDto alimentacion(@AuthenticationPrincipal UsuarioAutenticado u, @PathVariable Integer idCliente) {

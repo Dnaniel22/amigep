@@ -128,6 +128,7 @@ public class EntrenoFragment extends BaseFragment {
             det.setText(Formato.fecha(a.fechaCreacion) + " – " + Formato.fecha(a.fechaFinalizacion) + " · "
                     + ("IA".equals(a.origen) ? "IA" : a.entrenador));
             ((TextView) fila.findViewById(R.id.ejSeries)).setText(a.cumplimientoPct + "%");
+            fila.setOnClickListener(x -> opcionesAnterior(a));
             anteriores.addView(fila);
         }
     }
@@ -140,8 +141,51 @@ public class EntrenoFragment extends BaseFragment {
             mostrarEjercicios(activa.contenido, "Tu rutina · día 1");
         } else {
             llamar(api().vistaPrevia(nuevo, sesionesPorSemana),
-                    p -> mostrarEjercicios(p.contenido, "Vista previa IA"));
+                    p -> mostrarEjercicios(p.contenido, "Vista previa IA"),
+                    (mensaje, campos) -> sinVistaPrevia(mensaje));
         }
+    }
+
+    /** Sin membresía vigente el backend no genera la vista previa: se muestra el motivo en lugar de los ejercicios. */
+    private void sinVistaPrevia(String mensaje) {
+        View v = getView();
+        if (v == null) return;
+        ((TextView) v.findViewById(R.id.previaInfo)).setText(mensaje);
+        ((LinearLayout) v.findViewById(R.id.listaEjercicios)).removeAllViews();
+    }
+
+    /** Rutina anterior: continuarla (vuelve a ser la activa) o, si la generó la IA, eliminarla. */
+    private void opcionesAnterior(Modelos.Rutina a) {
+        AlertDialog.Builder b = new AlertDialog.Builder(requireContext())
+                .setTitle(a.nombre)
+                .setMessage(Formato.fecha(a.fechaCreacion) + " – " + Formato.fecha(a.fechaFinalizacion) + "\n"
+                        + ("IA".equals(a.origen) ? "Generada por IA" : "Asignada por " + a.entrenador) + "\n"
+                        + "Cumplimiento " + a.cumplimientoPct + "% · " + a.sesionesCompletadas + " sesiones completadas")
+                .setPositiveButton("Continuar esta rutina", (d, w) -> continuar(a))
+                .setNeutralButton("Cerrar", null);
+        if ("IA".equals(a.origen)) b.setNegativeButton("Eliminar", (d, w) -> confirmarEliminar(a));
+        b.show();
+    }
+
+    private void continuar(Modelos.Rutina a) {
+        llamar(api().continuarRutina(a.idRutina), r -> {
+            aviso("Continúas con la rutina " + r.nombre + "."
+                    + (activa != null ? " " + activa.nombre + " pasó a tus rutinas anteriores." : ""));
+            recargar();
+        });
+    }
+
+    private void confirmarEliminar(Modelos.Rutina a) {
+        new AlertDialog.Builder(requireContext())
+                .setTitle("¿Eliminar la rutina?")
+                .setMessage("Se eliminará " + a.nombre + (a.sesionesCompletadas > 0
+                        ? " con sus " + a.sesionesCompletadas + " sesiones registradas" : "") + ". No se puede deshacer.")
+                .setPositiveButton("Eliminar", (d, w) -> llamar(api().eliminarRutina(a.idRutina), x -> {
+                    aviso("Rutina eliminada");
+                    recargar();
+                }))
+                .setNegativeButton("Cancelar", null)
+                .show();
     }
 
     private void mostrarEjercicios(Modelos.ContenidoRutina contenido, String info) {
@@ -158,7 +202,22 @@ public class EntrenoFragment extends BaseFragment {
         }
     }
 
+    /** Si ya hay una rutina activa se confirma antes, para no acumular rutinas sin completar. */
     private void elegirSesionesYGenerar() {
+        if (activa == null) {
+            elegirSesiones();
+            return;
+        }
+        new AlertDialog.Builder(requireContext())
+                .setTitle("Ya tienes una rutina activa")
+                .setMessage(activa.nombre + " lleva " + activa.cumplimientoPct + "% de cumplimiento. Si generas una nueva, "
+                        + "esta pasará a tus rutinas anteriores, donde podrás continuarla o eliminarla.")
+                .setPositiveButton("Generar nueva", (d, w) -> elegirSesiones())
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    private void elegirSesiones() {
         String[] opciones = {"2 sesiones por semana", "3 sesiones por semana", "4 sesiones por semana", "5 sesiones por semana", "6 sesiones por semana"};
         new AlertDialog.Builder(requireContext())
                 .setTitle("¿Cuántos días a la semana entrenarás?")

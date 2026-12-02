@@ -399,7 +399,7 @@ public class PruebasAmigep {
 
     static String tokenAdmin, tokenEntrenador, tokenCliente, tokenQa;
     static Integer idAdmin, idEntrenador, idClienteDemo, idPlan, idClienteQa, idRutinaQa, idPrediccionQa, idOtroCliente,
-            idSuscripcionQa;
+            idSuscripcionQa, idRutinaEntrenadorQa, idRutinaIaQa2;
     static String codigoQrQa;
     static final String SUFIJO = String.valueOf(System.currentTimeMillis() % 10_000_000);
     static final String DNI_QA = "9" + String.format("%07d", Long.parseLong(SUFIJO));
@@ -627,6 +627,7 @@ public class PruebasAmigep {
                     mapa("nombre", "Rutina de prueba QA", "objetivo", "P\u00e9rdida de grasa", "nivel", "INTERMEDIO",
                             "sesionesPorSemana", 3, "semanas", 4, "dias", List.of(dia), "notas", List.of("Prueba")),
                     "POST /api/entrenador/clientes/{id}/rutinas");
+            idRutinaEntrenadorQa = entero(r.json(), "idRutina");
             return (r.status() == 200 || r.status() == 201) && "ENTRENADOR".equals(texto(r.json(), "origen"))
                     ? pasa("HTTP " + r.status() + ", rutina \u00ab" + texto(r.json(), "nombre") + "\u00bb") : falla(r.resumen());
         });
@@ -740,8 +741,40 @@ public class PruebasAmigep {
             if (a.status() != 200 || "SUSPENDIDA".equals(texto(a.json(), "estado"))) return falla(a.resumen());
             Resp r = llamar("POST", "/api/cliente/rutinas/generar", tokenQa,
                     mapa("objetivo", "Fuerza", "nivel", "INTERMEDIO", "sesionesPorSemana", 3), "POST /api/cliente/rutinas/generar");
+            idRutinaIaQa2 = entero(r.json(), "idRutina");
             return r.status() == 200 && "IA".equals(texto(r.json(), "origen"))
                     ? pasa("HTTP 200, membres\u00eda " + texto(a.json(), "estado") + " y rutina \u00ab" + texto(r.json(), "nombre") + "\u00bb") : falla(r.resumen());
+        });
+
+        // Gestión de rutinas desde la app: continuar una anterior y eliminar (cliente: solo las de IA; entrenador: las de sus clientes)
+        prueba("PF-46", F, "RF-09", "Continuar una rutina anterior sin completar", "200 y vuelve a ser la rutina activa", () -> {
+            if (tokenQa == null || idRutinaQa == null) return omitida("Requiere PF-20");
+            Resp r = llamar("POST", "/api/cliente/rutinas/" + idRutinaQa + "/activar", tokenQa, null, "POST /api/cliente/rutinas/{id}/activar");
+            if (r.status() != 200 || !Boolean.TRUE.equals(en(r.json(), "activo"))) return falla(r.resumen());
+            Resp l = llamar("GET", "/api/cliente/rutinas", tokenQa, null, "GET /api/cliente/rutinas");
+            return idRutinaQa.equals(entero(l.json(), "activa.idRutina"))
+                    ? pasa("HTTP 200, \u00ab" + texto(r.json(), "nombre") + "\u00bb es la rutina activa; cumplimiento " + texto(r.json(), "cumplimientoPct") + " %")
+                    : falla(l.resumen());
+        });
+
+        prueba("PF-47", F, "RF-08", "El cliente no puede eliminar una rutina del entrenador", "400", () -> {
+            if (tokenQa == null || idRutinaEntrenadorQa == null) return omitida("Requiere PF-26");
+            Resp r = llamar("DELETE", "/api/cliente/rutinas/" + idRutinaEntrenadorQa, tokenQa, null, "DELETE /api/cliente/rutinas/{id}");
+            return r.status() == 400 ? pasa("HTTP 400: " + texto(r.json(), "mensaje")) : falla(r.resumen());
+        });
+
+        prueba("PF-48", F, "RF-08", "Eliminar una rutina generada por IA", "204 y ya no aparece en sus rutinas", () -> {
+            if (tokenQa == null || idRutinaIaQa2 == null) return omitida("Requiere PF-45");
+            Resp r = llamar("DELETE", "/api/cliente/rutinas/" + idRutinaIaQa2, tokenQa, null, "DELETE /api/cliente/rutinas/{id}");
+            if (r.status() != 204) return falla(r.resumen());
+            Resp l = llamar("GET", "/api/cliente/rutinas", tokenQa, null, "GET /api/cliente/rutinas");
+            return l.body().contains("\"idRutina\":" + idRutinaIaQa2 + ",") ? falla("La rutina sigue en la lista") : pasa("HTTP 204, rutina eliminada");
+        });
+
+        prueba("PF-49", F, "RF-08", "Entrenador elimina una rutina de su cliente", "204", () -> {
+            if (tokenEntrenador == null || idClienteQa == null || idRutinaEntrenadorQa == null) return omitida("Requiere PF-26");
+            return estado(llamar("DELETE", "/api/entrenador/clientes/" + idClienteQa + "/rutinas/" + idRutinaEntrenadorQa, tokenEntrenador,
+                    null, "DELETE /api/entrenador/clientes/{id}/rutinas/{idRutina}"), 204);
         });
     }
 
@@ -977,20 +1010,20 @@ public class PruebasAmigep {
 
     static void cierre() {
         String F = "Funcional";
-        prueba("PF-46", F, "RF-03", "Baja l\u00f3gica del cliente de prueba", "200 con activo = false", () -> {
+        prueba("PF-50", F, "RF-03", "Baja l\u00f3gica del cliente de prueba", "200 con activo = false", () -> {
             if (tokenAdmin == null || idClienteQa == null) return omitida("Requiere PF-08");
             Resp r = llamar("PATCH", "/api/admin/clientes/" + idClienteQa + "/estado", tokenAdmin, mapa("activo", false),
                     "PATCH /api/admin/clientes/{id}/estado");
             return r.status() == 200 && Boolean.FALSE.equals(en(r.json(), "resumen.activo")) ? pasa("HTTP 200, cliente desactivado") : falla(r.resumen());
         });
 
-        prueba("PF-47", F, "RF-01", "Un cliente desactivado no puede iniciar sesi\u00f3n", "401", () -> {
+        prueba("PF-51", F, "RF-01", "Un cliente desactivado no puede iniciar sesi\u00f3n", "401", () -> {
             if (idClienteQa == null) return omitida("Requiere PF-08");
             Resp r = login(CORREO_QA, CLAVE_QA, "CLIENTE", "POST /api/auth/login");
             return r.status() == 401 ? pasa("HTTP 401: " + texto(r.json(), "mensaje")) : falla(r.resumen());
         });
 
-        prueba("PF-48", F, "RF-01", "El token anterior de un cliente desactivado deja de funcionar", "401", () -> {
+        prueba("PF-52", F, "RF-01", "El token anterior de un cliente desactivado deja de funcionar", "401", () -> {
             if (tokenQa == null || idClienteQa == null) return omitida("Requiere PF-19");
             return estado(llamar("GET", "/api/cliente/inicio", tokenQa, null, "GET /api/cliente/inicio"), 401);
         });

@@ -178,7 +178,67 @@ public class RutinaServicio {
         return mapeador.sesion(sesionRepo.save(s));
     }
 
+    // ------------------------------------------------------------------ Cliente: continuar o eliminar
+
+    /**
+     * El cliente retoma una rutina anterior que dejó sin completar: vuelve a ser la activa hasta el fin de su periodo
+     * original (inicio + semanas) y la rutina activa actual pasa a las anteriores. Requiere una membresía vigente.
+     */
+    @Transactional
+    public RutinaDto continuar(Integer idCliente, Integer idRutina) {
+        Cliente c = consulta.cliente(idCliente);
+        Rutina r = rutinaDeCliente(idCliente, idRutina);
+        if (r.isActivo()) throw new ReglaNegocioException("Esta ya es tu rutina activa");
+        consulta.exigirMembresiaVigente(c, "continuar la rutina");
+        LocalDate hoy = consulta.hoy();
+        LocalDate fin = r.getFechaCreacion().plusWeeks(Mapeador.semanasTotales(r));
+        if (fin.isBefore(hoy)) {
+            throw new ReglaNegocioException("La rutina \"" + Mapeador.nombreRutina(r) + "\" terminó su periodo el "
+                    + fin.format(Textos.FECHA) + ". Genera una rutina nueva o pídele una a tu entrenador.");
+        }
+        desactivarActivas(idCliente);
+        r.setActivo(true);
+        r.setFechaFinalizacion(fin);
+        return mapeador.rutina(rutinaRepo.save(r), consulta.sesionesCompletadas(r), hoy);
+    }
+
+    /** El cliente elimina una rutina que generó con IA, con sus sesiones; las del entrenador solo las cambia él. */
+    @Transactional
+    public void eliminarDeCliente(Integer idCliente, Integer idRutina) {
+        Rutina r = rutinaDeCliente(idCliente, idRutina);
+        if (r.getOrigen() != OrigenRutina.IA) {
+            throw new ReglaNegocioException("Esta rutina la asignó tu entrenador; solo él puede cambiarla o eliminarla");
+        }
+        eliminar(r);
+    }
+
+    private Rutina rutinaDeCliente(Integer idCliente, Integer idRutina) {
+        Rutina r = rutinaRepo.findById(idRutina).orElseThrow(() -> new NoEncontradoException("Rutina no encontrada"));
+        if (!r.getCliente().getIdCliente().equals(idCliente)) throw new NoEncontradoException("Rutina no encontrada");
+        return r;
+    }
+
+    private void eliminar(Rutina r) {
+        sesionRepo.deleteAll(sesionRepo.findByRutinaIdRutinaOrderByFechaDescIdSesionDesc(r.getIdRutina()));
+        sesionRepo.flush();
+        rutinaRepo.delete(r);
+    }
+
     // ------------------------------------------------------------------ Entrenador
+
+    /** RF-08: el entrenador elimina una rutina de un cliente asignado; si era la activa, se le notifica. */
+    @Transactional
+    public void eliminarDeEntrenador(Integer idEntrenador, Integer idCliente, Integer idRutina) {
+        Cliente c = consulta.clienteDeEntrenador(idCliente, idEntrenador);
+        Rutina r = rutinaDeCliente(idCliente, idRutina);
+        String nombre = Mapeador.nombreRutina(r);
+        boolean eraActiva = r.isActivo();
+        eliminar(r);
+        if (eraActiva) {
+            notificaciones.enviar(c, TipoNotificacion.RUTINA, "Rutina eliminada", "Tu entrenador eliminó la rutina \""
+                    + nombre + "\". Puedes generar una nueva con IA o esperar la que te asigne.", null);
+        }
+    }
 
     @Transactional
     public RutinaDto guardarDeEntrenador(Integer idEntrenador, Integer idCliente, Integer idRutina, GuardarRutinaRequest req) {
