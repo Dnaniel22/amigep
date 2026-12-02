@@ -118,14 +118,14 @@ jobs:
           cp pruebas/reportes/*.html evidencias/ || true
           ls -R evidencias
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: evidencias-proyecto-final
           path: evidencias
           retention-days: 90
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: success()
         with:
           name: amigep-backend-jar
@@ -151,7 +151,7 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon assembleDebug
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: amigep-app-debug-apk
           path: movil/app/build/outputs/apk/debug/*.apk
