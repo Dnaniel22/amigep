@@ -82,6 +82,15 @@
                 android:layout_marginTop="4dp"
                 android:text="Agregar día"
                 app:icon="@drawable/ic_mas" />
+
+            <Button
+                android:id="@+id/erEliminar"
+                style="@style/Boton.Peligro"
+                android:layout_width="match_parent"
+                android:layout_marginTop="20dp"
+                android:text="Eliminar esta rutina"
+                android:visibility="gone"
+                app:icon="@drawable/ic_basura" />
         </LinearLayout>
     </ScrollView>
 

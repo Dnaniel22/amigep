@@ -47,6 +47,7 @@ public class AlimentacionServicio {
     @Transactional
     public AlimentacionDto generarPlan(Integer idCliente, String objetivoTexto) {
         Cliente c = consulta.cliente(idCliente);
+        consulta.exigirMembresiaVigente(c, "generar el plan alimenticio con IA");
         LocalDate hoy = consulta.hoy();
         Objetivo objetivo = Objetivo.desde(objetivoTexto != null && !objetivoTexto.isBlank() ? objetivoTexto : c.getObjetivo());
         int sesiones = consulta.rutinaActiva(idCliente).map(Mapeador::sesionesPorSemana).orElse(3);

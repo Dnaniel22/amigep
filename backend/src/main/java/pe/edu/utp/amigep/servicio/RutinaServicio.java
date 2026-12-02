@@ -40,6 +40,7 @@ public class RutinaServicio {
     @Transactional(readOnly = true)
     public VistaPreviaRutinaDto vistaPrevia(Integer idCliente, String objetivoTexto, Nivel nivel, Integer sesiones) {
         Cliente c = consulta.cliente(idCliente);
+        consulta.exigirMembresiaVigente(c, "generar la rutina con IA");
         Objetivo objetivo = Objetivo.desde(objetivoTexto);
         Nivel n = nivel != null ? nivel : c.getNivel() != null ? c.getNivel() : Nivel.PRINCIPIANTE;
         int s = sesiones != null ? sesiones : sesionesSugeridas(idCliente);
@@ -52,6 +53,7 @@ public class RutinaServicio {
     @Transactional
     public RutinaDto generarConIa(Integer idCliente, GenerarRutinaRequest req) {
         Cliente c = consulta.cliente(idCliente);
+        consulta.exigirMembresiaVigente(c, "generar la rutina con IA");
         LocalDate hoy = consulta.hoy();
         if (req.nivel() != null) c.setNivel(req.nivel());
         if (req.altura() != null) c.setAltura(req.altura());
@@ -176,7 +178,74 @@ public class RutinaServicio {
         return mapeador.sesion(sesionRepo.save(s));
     }
 
+    // ------------------------------------------------------------------ Cliente: continuar o eliminar
+
+    /**
+     * El cliente retoma una rutina anterior que dejó sin completar: vuelve a ser la activa hasta el fin de su periodo
+     * original (inicio + semanas) y la rutina activa actual pasa a las anteriores. Requiere una membresía vigente.
+     */
+    @Transactional
+    public RutinaDto continuar(Integer idCliente, Integer idRutina) {
+        Cliente c = consulta.cliente(idCliente);
+        Rutina r = rutinaDeCliente(idCliente, idRutina);
+        if (r.isActivo()) throw new ReglaNegocioException("Esta ya es tu rutina activa");
+        consulta.exigirMembresiaVigente(c, "continuar la rutina");
+        LocalDate hoy = consulta.hoy();
+        LocalDate fin = r.getFechaCreacion().plusWeeks(Mapeador.semanasTotales(r));
+        if (fin.isBefore(hoy)) {
+            throw new ReglaNegocioException("La rutina \"" + Mapeador.nombreRutina(r) + "\" terminó su periodo el "
+                    + fin.format(Textos.FECHA) + ". Genera una rutina nueva o pídele una a tu entrenador.");
+        }
+        desactivarActivas(idCliente);
+        r.setActivo(true);
+        r.setFechaFinalizacion(fin);
+        return mapeador.rutina(rutinaRepo.save(r), consulta.sesionesCompletadas(r), hoy);
+    }
+
+    /**
+     * El cliente elimina una rutina que generó con IA y que nunca usó. Las del entrenador solo las cambia él, y una
+     * rutina con sesiones registradas se conserva como historial (no hay eliminación física de datos con historia).
+     */
+    @Transactional
+    public void eliminarDeCliente(Integer idCliente, Integer idRutina) {
+        Rutina r = rutinaDeCliente(idCliente, idRutina);
+        if (r.getOrigen() != OrigenRutina.IA) {
+            throw new ReglaNegocioException("Esta rutina la asignó tu entrenador; solo él puede cambiarla o eliminarla");
+        }
+        eliminarSinUso(r, "puedes continuarla en lugar de eliminarla");
+    }
+
+    private Rutina rutinaDeCliente(Integer idCliente, Integer idRutina) {
+        Rutina r = rutinaRepo.findById(idRutina).orElseThrow(() -> new NoEncontradoException("Rutina no encontrada"));
+        if (!r.getCliente().getIdCliente().equals(idCliente)) throw new NoEncontradoException("Rutina no encontrada");
+        return r;
+    }
+
+    /** Solo se elimina una rutina sin sesiones registradas: las demás son historial de cumplimiento (RF-09, RP-05). */
+    private void eliminarSinUso(Rutina r, String alternativa) {
+        int sesiones = sesionRepo.findByRutinaIdRutinaOrderByFechaDescIdSesionDesc(r.getIdRutina()).size();
+        if (sesiones > 0) {
+            throw new ReglaNegocioException("La rutina \"" + Mapeador.nombreRutina(r) + "\" tiene " + sesiones
+                    + (sesiones == 1 ? " sesión registrada" : " sesiones registradas") + " y se conserva como historial; " + alternativa + ".");
+        }
+        rutinaRepo.delete(r);
+    }
+
     // ------------------------------------------------------------------ Entrenador
+
+    /** RF-08: el entrenador elimina una rutina sin uso de un cliente asignado; si era la activa, se le notifica. */
+    @Transactional
+    public void eliminarDeEntrenador(Integer idEntrenador, Integer idCliente, Integer idRutina) {
+        Cliente c = consulta.clienteDeEntrenador(idCliente, idEntrenador);
+        Rutina r = rutinaDeCliente(idCliente, idRutina);
+        String nombre = Mapeador.nombreRutina(r);
+        boolean eraActiva = r.isActivo();
+        eliminarSinUso(r, "puede actualizarla o asignar una nueva");
+        if (eraActiva) {
+            notificaciones.enviar(c, TipoNotificacion.RUTINA, "Rutina eliminada", "Tu entrenador eliminó la rutina \""
+                    + nombre + "\". Puedes generar una nueva con IA o esperar la que te asigne.", null);
+        }
+    }
 
     @Transactional
     public RutinaDto guardarDeEntrenador(Integer idEntrenador, Integer idCliente, Integer idRutina, GuardarRutinaRequest req) {
@@ -216,6 +285,7 @@ public class RutinaServicio {
         Rutina r;
         boolean nueva = idRutina == null;
         if (nueva) {
+            consulta.exigirMembresiaVigente(c, "asignar una rutina nueva");
             desactivarActivas(idCliente);
             r = new Rutina();
             r.setCliente(c);
