@@ -40,6 +40,7 @@ public class RutinaServicio {
     @Transactional(readOnly = true)
     public VistaPreviaRutinaDto vistaPrevia(Integer idCliente, String objetivoTexto, Nivel nivel, Integer sesiones) {
         Cliente c = consulta.cliente(idCliente);
+        consulta.exigirMembresiaVigente(c, "generar la rutina con IA");
         Objetivo objetivo = Objetivo.desde(objetivoTexto);
         Nivel n = nivel != null ? nivel : c.getNivel() != null ? c.getNivel() : Nivel.PRINCIPIANTE;
         int s = sesiones != null ? sesiones : sesionesSugeridas(idCliente);
@@ -52,6 +53,7 @@ public class RutinaServicio {
     @Transactional
     public RutinaDto generarConIa(Integer idCliente, GenerarRutinaRequest req) {
         Cliente c = consulta.cliente(idCliente);
+        consulta.exigirMembresiaVigente(c, "generar la rutina con IA");
         LocalDate hoy = consulta.hoy();
         if (req.nivel() != null) c.setNivel(req.nivel());
         if (req.altura() != null) c.setAltura(req.altura());
@@ -216,6 +218,7 @@ public class RutinaServicio {
         Rutina r;
         boolean nueva = idRutina == null;
         if (nueva) {
+            consulta.exigirMembresiaVigente(c, "asignar una rutina nueva");
             desactivarActivas(idCliente);
             r = new Rutina();
             r.setCliente(c);

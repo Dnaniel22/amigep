@@ -15,6 +15,8 @@ public interface TrabajadorRepositorio extends JpaRepository<Trabajador, Integer
 
     boolean existsByDni(String dni);
 
+    boolean existsByIdTrabajadorAndActivoTrue(Integer idTrabajador);
+
     List<Trabajador> findByRolOrderByApellidoAscNombreAsc(Rol rol);
 
     List<Trabajador> findAllByOrderByRolAscApellidoAsc();

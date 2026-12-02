@@ -398,7 +398,8 @@ public class PruebasAmigep {
     // ------------------------------------------------------------------ estado compartido entre pruebas
 
     static String tokenAdmin, tokenEntrenador, tokenCliente, tokenQa;
-    static Integer idAdmin, idEntrenador, idClienteDemo, idPlan, idClienteQa, idRutinaQa, idPrediccionQa, idOtroCliente;
+    static Integer idAdmin, idEntrenador, idClienteDemo, idPlan, idClienteQa, idRutinaQa, idPrediccionQa, idOtroCliente,
+            idSuscripcionQa;
     static String codigoQrQa;
     static final String SUFIJO = String.valueOf(System.currentTimeMillis() % 10_000_000);
     static final String DNI_QA = "9" + String.format("%07d", Long.parseLong(SUFIJO));
@@ -690,6 +691,63 @@ public class PruebasAmigep {
             String tipo = r.header("Content-Type");
             return r.status() == 200 && tipo != null && tipo.startsWith("text/csv") ? pasa("HTTP 200, " + tipo) : falla(r.resumen());
         });
+
+        // Regla de negocio: el módulo inteligente y las rutinas nuevas requieren una membresía vigente (como el ingreso, RF-17)
+        prueba("PF-40", F, "RF-04", "Suspender la membres\u00eda vigente del cliente", "200 con estado SUSPENDIDA", () -> {
+            if (tokenAdmin == null || tokenQa == null) return omitida("Requiere PF-08 y PF-19");
+            Resp m = llamar("GET", "/api/cliente/membresia", tokenQa, null, "GET /api/cliente/membresia");
+            idSuscripcionQa = entero(m.json(), "actual.idSuscripcion");
+            if (idSuscripcionQa == null) return falla(m.resumen());
+            Resp r = llamar("PATCH", "/api/admin/membresias/" + idSuscripcionQa + "/estado", tokenAdmin, mapa("activo", false),
+                    "PATCH /api/admin/membresias/{id}/estado");
+            return r.status() == 200 && "SUSPENDIDA".equals(texto(r.json(), "estado"))
+                    ? pasa("HTTP 200, membres\u00eda " + texto(r.json(), "plan") + " SUSPENDIDA") : falla(r.resumen());
+        });
+
+        prueba("PF-41", F, "RF-17", "Ingreso con la membres\u00eda suspendida", "200 con acceso denegado (SIN_MEMBRESIA)", () -> {
+            if (tokenAdmin == null || codigoQrQa == null || idSuscripcionQa == null) return omitida("Requiere PF-40");
+            Resp r = llamar("POST", "/api/admin/accesos/qr", tokenAdmin, mapa("codigoQR", codigoQrQa), "POST /api/admin/accesos/qr");
+            return r.status() == 200 && Boolean.FALSE.equals(en(r.json(), "permitido")) && "SIN_MEMBRESIA".equals(texto(r.json(), "motivo"))
+                    ? pasa("HTTP 200, acceso denegado: SIN_MEMBRESIA") : falla(r.resumen());
+        });
+
+        prueba("PF-42", F, "RF-11", "Generar rutina con IA sin membres\u00eda vigente", "400 que exige una membres\u00eda vigente", () -> {
+            if (tokenQa == null || idSuscripcionQa == null) return omitida("Requiere PF-40");
+            return rechazoPorMembresia(llamar("POST", "/api/cliente/rutinas/generar", tokenQa,
+                    mapa("objetivo", "Fuerza", "sesionesPorSemana", 3), "POST /api/cliente/rutinas/generar"));
+        });
+
+        prueba("PF-43", F, "RF-13", "Generar plan alimenticio sin membres\u00eda vigente", "400 que exige una membres\u00eda vigente", () -> {
+            if (tokenQa == null || idSuscripcionQa == null) return omitida("Requiere PF-40");
+            return rechazoPorMembresia(llamar("POST", "/api/cliente/alimentacion/generar", tokenQa, mapa("objetivo", "Fuerza"),
+                    "POST /api/cliente/alimentacion/generar"));
+        });
+
+        prueba("PF-44", F, "RF-08", "Entrenador asigna una rutina nueva sin membres\u00eda vigente", "400 que exige una membres\u00eda vigente", () -> {
+            if (tokenEntrenador == null || idClienteQa == null || idSuscripcionQa == null) return omitida("Requiere PF-40");
+            Map<String, Object> ejercicio = mapa("nombre", "Plancha", "series", 3, "repeticiones", "30 s", "descansoSeg", 45);
+            Map<String, Object> dia = mapa("nombre", "Core", "ejercicios", List.of(ejercicio));
+            return rechazoPorMembresia(llamar("POST", "/api/entrenador/clientes/" + idClienteQa + "/rutinas", tokenEntrenador,
+                    mapa("nombre", "Rutina sin membres\u00eda QA", "objetivo", "Fuerza", "nivel", "INTERMEDIO",
+                            "sesionesPorSemana", 3, "semanas", 4, "dias", List.of(dia), "notas", List.of("Prueba")),
+                    "POST /api/entrenador/clientes/{id}/rutinas"));
+        });
+
+        prueba("PF-45", F, "RF-04, RF-11", "Reactivar la membres\u00eda devuelve el acceso a la IA", "200 al reactivar y 200 con rutina IA", () -> {
+            if (tokenAdmin == null || tokenQa == null || idSuscripcionQa == null) return omitida("Requiere PF-40");
+            Resp a = llamar("PATCH", "/api/admin/membresias/" + idSuscripcionQa + "/estado", tokenAdmin, mapa("activo", true),
+                    "PATCH /api/admin/membresias/{id}/estado");
+            if (a.status() != 200 || "SUSPENDIDA".equals(texto(a.json(), "estado"))) return falla(a.resumen());
+            Resp r = llamar("POST", "/api/cliente/rutinas/generar", tokenQa,
+                    mapa("objetivo", "Fuerza", "nivel", "INTERMEDIO", "sesionesPorSemana", 3), "POST /api/cliente/rutinas/generar");
+            return r.status() == 200 && "IA".equals(texto(r.json(), "origen"))
+                    ? pasa("HTTP 200, membres\u00eda " + texto(a.json(), "estado") + " y rutina \u00ab" + texto(r.json(), "nombre") + "\u00bb") : falla(r.resumen());
+        });
+    }
+
+    static Obtenido rechazoPorMembresia(Resp r) {
+        String m = texto(r.json(), "mensaje");
+        return r.status() == 400 && m != null && m.contains("membres\u00eda vigente") ? pasa("HTTP 400: " + m) : falla(r.resumen());
     }
 
     // ------------------------------------------------------------------ pruebas de seguridad (OWASP Top 10:2021)
@@ -919,17 +977,22 @@ public class PruebasAmigep {
 
     static void cierre() {
         String F = "Funcional";
-        prueba("PF-40", F, "RF-03", "Baja l\u00f3gica del cliente de prueba", "200 con activo = false", () -> {
+        prueba("PF-46", F, "RF-03", "Baja l\u00f3gica del cliente de prueba", "200 con activo = false", () -> {
             if (tokenAdmin == null || idClienteQa == null) return omitida("Requiere PF-08");
             Resp r = llamar("PATCH", "/api/admin/clientes/" + idClienteQa + "/estado", tokenAdmin, mapa("activo", false),
                     "PATCH /api/admin/clientes/{id}/estado");
             return r.status() == 200 && Boolean.FALSE.equals(en(r.json(), "resumen.activo")) ? pasa("HTTP 200, cliente desactivado") : falla(r.resumen());
         });
 
-        prueba("PF-41", F, "RF-01", "Un cliente desactivado no puede iniciar sesi\u00f3n", "401", () -> {
+        prueba("PF-47", F, "RF-01", "Un cliente desactivado no puede iniciar sesi\u00f3n", "401", () -> {
             if (idClienteQa == null) return omitida("Requiere PF-08");
             Resp r = login(CORREO_QA, CLAVE_QA, "CLIENTE", "POST /api/auth/login");
             return r.status() == 401 ? pasa("HTTP 401: " + texto(r.json(), "mensaje")) : falla(r.resumen());
+        });
+
+        prueba("PF-48", F, "RF-01", "El token anterior de un cliente desactivado deja de funcionar", "401", () -> {
+            if (tokenQa == null || idClienteQa == null) return omitida("Requiere PF-19");
+            return estado(llamar("GET", "/api/cliente/inicio", tokenQa, null, "GET /api/cliente/inicio"), 401);
         });
     }
 

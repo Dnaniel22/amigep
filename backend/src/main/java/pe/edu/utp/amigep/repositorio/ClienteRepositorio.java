@@ -21,6 +21,8 @@ public interface ClienteRepositorio extends JpaRepository<Cliente, Integer> {
 
     boolean existsByDni(String dni);
 
+    boolean existsByIdClienteAndActivoTrue(Integer idCliente);
+
     List<Cliente> findByActivoTrue();
 
     long countByActivoTrue();
