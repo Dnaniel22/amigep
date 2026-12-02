@@ -60,6 +60,8 @@ public class PruebasAmigep {
     static final String ENT_CLAVE = env("AMIGEP_ENTRENADOR_CLAVE", "Entrenador123*");
     static final String CLI_CORREO = env("AMIGEP_CLIENTE_CORREO", "luis.atocsa@amigep.pe");
     static final String CLI_CLAVE = env("AMIGEP_CLIENTE_CLAVE", "Cliente123*");
+    /** Cliente de los datos de demostración con la membresía vencida (riesgo alto de abandono). */
+    static final String CLI_VENCIDA_CORREO = env("AMIGEP_CLIENTE_VENCIDA_CORREO", "julio.kong@amigep.pe");
 
     // ------------------------------------------------------------------ resultados y métricas
 
@@ -714,14 +716,14 @@ public class PruebasAmigep {
 
         prueba("PF-42", F, "RF-11", "Generar rutina con IA sin membres\u00eda vigente", "400 que exige una membres\u00eda vigente", () -> {
             if (tokenQa == null || idSuscripcionQa == null) return omitida("Requiere PF-40");
-            return rechazoPorMembresia(llamar("POST", "/api/cliente/rutinas/generar", tokenQa,
-                    mapa("objetivo", "Fuerza", "sesionesPorSemana", 3), "POST /api/cliente/rutinas/generar"));
+            return rechazoSinVigente("POST", "/api/cliente/rutinas/generar",
+                    mapa("objetivo", "Fuerza", "sesionesPorSemana", 3), "POST /api/cliente/rutinas/generar");
         });
 
         prueba("PF-43", F, "RF-13", "Generar plan alimenticio sin membres\u00eda vigente", "400 que exige una membres\u00eda vigente", () -> {
             if (tokenQa == null || idSuscripcionQa == null) return omitida("Requiere PF-40");
-            return rechazoPorMembresia(llamar("POST", "/api/cliente/alimentacion/generar", tokenQa, mapa("objetivo", "Fuerza"),
-                    "POST /api/cliente/alimentacion/generar"));
+            return rechazoSinVigente("POST", "/api/cliente/alimentacion/generar", mapa("objetivo", "Fuerza"),
+                    "POST /api/cliente/alimentacion/generar");
         });
 
         prueba("PF-44", F, "RF-08", "Entrenador asigna una rutina nueva sin membres\u00eda vigente", "400 que exige una membres\u00eda vigente", () -> {
@@ -783,6 +785,39 @@ public class PruebasAmigep {
             return estado(llamar("DELETE", "/api/entrenador/clientes/" + idClienteQa + "/rutinas/" + idRutinaEntrenadorQa, tokenEntrenador,
                     null, "DELETE /api/entrenador/clientes/{id}/rutinas/{idRutina}"), 204);
         });
+    }
+
+    static String tokenVencida;
+    static boolean vencidaConsultada;
+
+    /** Token del cliente de demostración cuya membresía figura VENCIDA; null si no hay datos de demostración. */
+    static String tokenClienteVencido() {
+        if (!vencidaConsultada) {
+            vencidaConsultada = true;
+            Resp r = login(CLI_VENCIDA_CORREO, CLI_CLAVE, "CLIENTE", "POST /api/auth/login");
+            String t = r.status() == 200 ? texto(r.json(), "token") : null;
+            if (t != null) {
+                Resp m = llamar("GET", "/api/cliente/membresia", t, null, "GET /api/cliente/membresia");
+                if ("VENCIDA".equals(texto(m.json(), "actual.estado"))) tokenVencida = t;
+            }
+        }
+        return tokenVencida;
+    }
+
+    /** La misma operación se rechaza con la membresía suspendida (cliente de prueba) y con una vencida (demostración). */
+    static Obtenido rechazoSinVigente(String metodo, String ruta, Object cuerpo, String etiqueta) {
+        Obtenido suspendida = rechazoPorMembresia(llamar(metodo, ruta, tokenQa, cuerpo, etiqueta));
+        if (suspendida.estado() != Estado.PASA) return suspendida;
+        String tv = tokenClienteVencido();
+        if (tv == null) {
+            // En la integración continua siempre hay datos de demostración: ahí el caso vencido es obligatorio
+            return EN_GITHUB ? falla("No se encontr\u00f3 el cliente de demostraci\u00f3n con la membres\u00eda vencida (" + CLI_VENCIDA_CORREO + ")")
+                    : pasa(suspendida.detalle() + " (membres\u00eda suspendida)");
+        }
+        Obtenido vencida = rechazoPorMembresia(llamar(metodo, ruta, tv, cuerpo, etiqueta));
+        if (vencida.estado() != Estado.PASA) return falla("Con la membres\u00eda vencida: " + vencida.detalle());
+        return pasa("HTTP 400 con la membres\u00eda suspendida y con la vencida (" + CLI_VENCIDA_CORREO + "): "
+                + vencida.detalle().replace("HTTP 400: ", ""));
     }
 
     static Obtenido rechazoPorMembresia(Resp r) {
