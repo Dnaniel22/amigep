@@ -20,8 +20,21 @@ springdoc:
   swagger-ui:
     enabled: false
 
+# Registro de accesos de Tomcat: logs/solicitudes.AAAA-MM-DD.log, un archivo por día durante 30 días.
+# Cada línea: IP, fecha y hora, solicitud, código HTTP, bytes enviados y tiempo de atención en microsegundos (%D).
+server:
+  tomcat:
+    accesslog:
+      enabled: true
+      directory: ${user.dir}/logs
+      prefix: solicitudes
+      suffix: .log
+      pattern: '%h %t "%r" %s %b %D'
+      max-days: 30
+
+# Nivel INFO: la consola y logs/amigep.log muestran el arranque (perfil, migraciones de Flyway, puerto)
 logging:
   level:
-    root: WARN
+    root: INFO
     pe.edu.utp.amigep: INFO
     amigep.solicitudes: INFO
